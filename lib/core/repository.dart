@@ -671,17 +671,29 @@ class Repository {
 
   // ------------------------------------------------------------ calls list
 
-  Future<CallsPage> calls({String scope = 'mine', String filter = 'all', String? query, String? cursor}) async {
-    final key = 'calls:$scope:$filter';
-    final params = {'scope': scope, 'filter': filter, 'query': query, 'cursor': cursor, 'page_size': 40};
+  Future<CallsPage> calls({String scope = 'mine', String filter = 'all', String? query, String? cursor, String? person}) async {
+    final key = 'calls:$scope:$filter${person == null ? '' : ':$person'}';
+    final params = {'scope': scope, 'filter': filter, 'query': query, 'cursor': cursor, 'page_size': 40, 'person': person};
     final plain = (query == null || query.isEmpty) && cursor == null;
     final data = plain ? await fetch(key, 'calls.list_calls', params) : await api.get('calls.list_calls', params);
     return CallsPage.fromJson(Map<String, dynamic>.from(data as Map));
   }
 
-  CallsPage? cachedCalls(String scope, String filter) {
-    final c = cache.read('calls:$scope:$filter');
+  CallsPage? cachedCalls(String scope, String filter, [String? person]) {
+    final c = cache.read('calls:$scope:$filter${person == null ? '' : ':$person'}');
     return c == null ? null : CallsPage.fromJson(Map<String, dynamic>.from(c.data as Map));
+  }
+
+  /// Managers: the people whose calls can be looked at one by one, with calls made today.
+  Future<List<({String id, String name, int today})>> teamCallers() async {
+    final d = await api.get('calls.team_callers');
+    return (((d as Map)['items'] as List?) ?? const [])
+        .map((e) => (
+              id: (e as Map)['id'].toString(),
+              name: e['name']?.toString() ?? e['id'].toString(),
+              today: (e['calls_today'] as num?)?.toInt() ?? 0,
+            ))
+        .toList();
   }
 
   Future<String> callRecordingFile(String id, String? ext) async {

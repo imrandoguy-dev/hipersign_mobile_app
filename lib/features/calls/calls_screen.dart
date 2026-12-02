@@ -48,6 +48,8 @@ class _CallsScreenState extends State<CallsScreen> {
   final _player = RecordingPlayer();
   Timer? _debounce;
   String _scope = 'mine';
+  String? _person; // Team: one caller's calls (null = everyone)
+  List<({String id, String name, int today})> _people = [];
   late String _filter = widget.initialFilter;
   List<CallEntry> _items = [];
   Map<String, int>? _today;
@@ -75,7 +77,7 @@ class _CallsScreenState extends State<CallsScreen> {
   }
 
   void _fromCache() {
-    final c = context.read<SessionController>().repo.cachedCalls(_scope, _filter);
+    final c = context.read<SessionController>().repo.cachedCalls(_scope, _filter, _personArg);
     if (c != null) {
       _items = c.items;
       _today = c.today;
@@ -91,7 +93,7 @@ class _CallsScreenState extends State<CallsScreen> {
       final page = await context
           .read<SessionController>()
           .repo
-          .calls(scope: _scope, filter: _filter, query: query.isEmpty ? null : query);
+          .calls(scope: _scope, filter: _filter, query: query.isEmpty ? null : query, person: _personArg);
       if (!mounted || query != _q.text.trim()) return;
       setState(() {
         _items = page.items;
@@ -115,7 +117,7 @@ class _CallsScreenState extends State<CallsScreen> {
       final page = await context
           .read<SessionController>()
           .repo
-          .calls(scope: _scope, filter: _filter, query: q.isEmpty ? null : q, cursor: _next);
+          .calls(scope: _scope, filter: _filter, query: q.isEmpty ? null : q, cursor: _next, person: _personArg);
       if (!mounted) return;
       setState(() {
         _items = [..._items, ...page.items];
@@ -139,10 +141,30 @@ class _CallsScreenState extends State<CallsScreen> {
     return n == null || n == 0 ? label : '$label ($n)';
   }
 
-  void _set({String? scope, String? filter}) {
+  String? get _personArg => _scope == 'team' ? _person : null;
+
+  String? get _personName {
+    for (final p in _people) {
+      if (p.id == _person) return p.name;
+    }
+    return null;
+  }
+
+  Future<void> _loadPeople() async {
+    try {
+      final people = await context.read<SessionController>().repo.teamCallers();
+      if (mounted) setState(() => _people = people);
+    } on ApiException {
+      // the picker just stays empty; the team list still works
+    }
+  }
+
+  void _set({String? scope, String? filter, String? person, bool clearPerson = false}) {
+    if (scope == 'team' && _people.isEmpty) _loadPeople();
     setState(() {
       _scope = scope ?? _scope;
       _filter = filter ?? _filter;
+      if (clearPerson || person != null) _person = person;
       _items = [];
       _next = null;
       _fromCache();
@@ -170,7 +192,7 @@ class _CallsScreenState extends State<CallsScreen> {
         lastDay = at;
         rows.add(SectionHeader(relativeDay(at)));
       }
-      rows.add(_CallRow(call: c, player: _player, showCaller: _scope == 'team', onTap: () => _open(c)));
+      rows.add(_CallRow(call: c, player: _player, showCaller: _scope == 'team' && _person == null, onTap: () => _open(c)));
     }
     return Scaffold(
       appBar: AppBar(title: const Text('Calls', style: TextStyle(fontWeight: FontWeight.w700))),
@@ -197,7 +219,34 @@ class _CallsScreenState extends State<CallsScreen> {
                     onSelectionChanged: (s) => _set(scope: s.first),
                   ),
                 ),
-              if (_today != null) _TodayCard(today: _today!, team: _scope == 'team'),
+              if (team && _scope == 'team')
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('caller-${_people.length}'),
+                    initialValue: _person ?? '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Caller', prefixIcon: Icon(Icons.person_outline)),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Everyone')),
+                      for (final p in _people)
+                        DropdownMenuItem(
+                          value: p.id,
+                          child: Text(p.today > 0 ? '${p.name}  ·  ${p.today} today' : p.name, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) => _set(person: (v == null || v.isEmpty) ? null : v, clearPerson: true),
+                  ),
+                ),
+              if (_today != null)
+                _TodayCard(
+                  today: _today!,
+                  title: _scope != 'team'
+                      ? 'My calls today'
+                      : _person == null
+                          ? "Team's calls today"
+                          : _personName == null ? 'Their calls today' : "$_personName's calls today",
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: TextField(
@@ -261,9 +310,9 @@ class _CallsScreenState extends State<CallsScreen> {
 bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.today, required this.team});
+  const _TodayCard({required this.today, required this.title});
   final Map<String, int> today;
-  final bool team;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -281,7 +330,7 @@ class _TodayCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.only(left: 8, bottom: 8),
-          child: Text(team ? "Team's calls today" : 'My calls today', style: const TextStyle(fontWeight: FontWeight.w700)),
+          child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
         ),
         Row(children: [
           stat('Calls', '${today['total'] ?? 0}'),
