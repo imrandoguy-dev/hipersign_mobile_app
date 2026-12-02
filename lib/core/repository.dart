@@ -392,6 +392,25 @@ class Repository {
         'callers': jsonEncode(callers),
       }) as Map);
 
+  /// One new number from a Google Business / Maps link and/or typed in. preview: only fetch +
+  /// check (name, phone, address, duplicate), nothing saved. Non-managers always get it themselves.
+  Future<Map<String, dynamic>> addProspectNumber({
+    String? link,
+    String? phone,
+    String? name,
+    String? address,
+    String? assignTo,
+    bool preview = false,
+  }) async =>
+      Map<String, dynamic>.from(await api.post('prospects.add_number', {
+        if (link != null && link.isNotEmpty) 'link': link,
+        if (phone != null && phone.isNotEmpty) 'phone': phone,
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (address != null && address.isNotEmpty) 'address': address,
+        if (assignTo != null && assignTo.isNotEmpty) 'assign_to': assignTo,
+        if (preview) 'preview': 1,
+      }) as Map);
+
   Future<Party> convertProspect(String id) async {
     final d = Map<String, dynamic>.from(await api.post('prospects.convert', {'prospect_id': id}) as Map);
     return Party.fromJson(Map<String, dynamic>.from(d['party'] as Map));

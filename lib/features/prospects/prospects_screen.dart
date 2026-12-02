@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -57,14 +58,17 @@ class _ProspectsScreenState extends State<ProspectsScreen> with SingleTickerProv
   String? _industry;
   String? _person; // managers: null = mine, 'all', or a caller
   String _personName = 'Mine';
-  bool _manager = false;
+  bool _manager = false; // sees everyone's numbers and gives numbers to callers
+  bool _canFind = false; // can search Google Maps (managers for anyone, cold callers for themselves)
   ApiException? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _manager = context.read<SessionController>().profile?.can('prospect_search') ?? false;
+    final profile = context.read<SessionController>().profile;
+    _manager = profile?.can('prospect_search') ?? false;
+    _canFind = _manager || (profile?.can('prospect_find') ?? false);
     if (_manager) {
       _person = 'all';
       _personName = 'Everyone';
@@ -221,6 +225,36 @@ class _ProspectsScreenState extends State<ProspectsScreen> with SingleTickerProv
     _load(_tabs[_tc.index].$1);
   }
 
+  /// Add one number from a Google Business link, or search Google Maps for many.
+  Future<void> _addMenu() async {
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.add_link),
+            title: const Text('Add a number'),
+            subtitle: const Text('Paste a Google Business link, or type the number'),
+            onTap: () => Navigator.pop(ctx, 'one'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.travel_explore),
+            title: const Text('Find numbers'),
+            subtitle: const Text('Search Google Maps for businesses in a place'),
+            onTap: () => Navigator.pop(ctx, 'find'),
+          ),
+        ]),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    final added = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => pick == 'one' ? AddNumberScreen(manager: _manager) : const FindNumbersScreen()),
+    );
+    if (added == true) _reloadAll();
+  }
+
   Future<void> _pickPerson() async {
     List<MeetingPerson> people;
     try {
@@ -357,7 +391,7 @@ class _ProspectsScreenState extends State<ProspectsScreen> with SingleTickerProv
                 icon: Icons.phone_in_talk_outlined,
                 title: tab == 'to_call' ? 'No new numbers to call' : 'Nothing here yet',
                 message: tab == 'to_call'
-                    ? (_manager ? 'Tap Find numbers to search Google Maps.' : 'Your manager will add numbers for you.')
+                    ? (_canFind ? 'Tap Find numbers to search Google Maps.' : 'Your manager will add numbers for you.')
                     : null,
               ),
             ])
@@ -415,22 +449,19 @@ class _ProspectsScreenState extends State<ProspectsScreen> with SingleTickerProv
         _filterBar(),
         Expanded(child: TabBarView(controller: _tc, children: [for (final t in _tabs) _list(t.$1)])),
       ]),
-      floatingActionButton: _manager
+      floatingActionButton: _canFind
           ? FloatingActionButton.extended(
-              onPressed: () async {
-                final added = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const FindNumbersScreen()));
-                if (added == true) _reloadAll();
-              },
-              icon: const Icon(Icons.travel_explore),
-              label: const Text('Find numbers'),
+              onPressed: _addMenu,
+              icon: const Icon(Icons.add_call),
+              label: const Text('Add numbers'),
             )
           : null,
     );
   }
 }
 
-/// Managers: search Google Maps for a kind of business in a place, and give the new numbers
-/// to callers.
+/// Search Google Maps for a kind of business in a place. Managers give the new numbers to
+/// callers; a cold caller gets them on their own list.
 class FindNumbersScreen extends StatefulWidget {
   const FindNumbersScreen({super.key});
 
@@ -452,7 +483,12 @@ class _FindNumbersScreenState extends State<FindNumbersScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         final c = await context.read<SessionController>().repo.prospectCallers();
-        if (mounted) setState(() => _callers = c);
+        if (mounted) {
+          setState(() {
+            _callers = c;
+            if (c.length == 1) _picked.add(c.first.id); // a cold caller: numbers go to their own list
+          });
+        }
       } on ApiException catch (e) {
         showSnack(e.message, error: true);
         if (mounted) setState(() => _callers = const []);
@@ -523,13 +559,18 @@ class _FindNumbersScreenState extends State<FindNumbersScreen> {
         const SizedBox(height: 12),
         TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'How many numbers')),
         const SizedBox(height: 16),
-        const Text('Give them to', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        const Text('Shared out evenly.', style: TextStyle(fontSize: 12, color: HsColors.textSecondary)),
+        if (callers != null && callers.length == 1)
+          Text('The numbers go to your own list (${callers.first.name}).',
+              style: const TextStyle(fontSize: 13, color: HsColors.textSecondary))
+        else ...[
+          const Text('Give them to', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const Text('Shared out evenly.', style: TextStyle(fontSize: 12, color: HsColors.textSecondary)),
+        ],
         if (callers == null)
           const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
         else if (callers.isEmpty)
           const Padding(padding: EdgeInsets.all(8), child: Text('No cold callers or sales people found. Give the role in ERP first.'))
-        else
+        else if (callers.length > 1)
           for (final c in callers)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -550,6 +591,210 @@ class _FindNumbersScreenState extends State<FindNumbersScreen> {
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.travel_explore),
             label: Text(_busy ? 'Searching Google Maps…' : 'Find numbers'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Add one number: paste a Google Business / Maps link (name, phone and address are fetched
+/// from Google) or type it in. Managers can give it to someone else; everyone else gets it
+/// on their own list.
+class AddNumberScreen extends StatefulWidget {
+  const AddNumberScreen({super.key, required this.manager});
+  final bool manager;
+
+  @override
+  State<AddNumberScreen> createState() => _AddNumberScreenState();
+}
+
+class _AddNumberScreenState extends State<AddNumberScreen> {
+  final _link = TextEditingController();
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _address = TextEditingController();
+  List<MeetingPerson>? _people; // managers: who can get the number
+  String? _assignTo; // null = me
+  String? _mapsUrl;
+  String? _duplicate;
+  bool _fetching = false, _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.manager) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          final p = await context.read<SessionController>().repo.prospectCallers();
+          if (mounted) setState(() => _people = p);
+        } on ApiException catch (e) {
+          showSnack(e.message, error: true);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_link, _name, _phone, _address]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = d?.text?.trim() ?? '';
+    if (t.isEmpty) {
+      showSnack('Nothing copied yet. Copy the Google link first.', error: true);
+      return;
+    }
+    _link.text = t;
+    await _fetch();
+  }
+
+  /// Google link -> fill name / phone / address (only empty boxes are filled).
+  Future<void> _fetch() async {
+    final link = _link.text.trim();
+    if (link.isEmpty) {
+      showSnack('Paste the Google Business link first.', error: true);
+      return;
+    }
+    setState(() => _fetching = true);
+    try {
+      final r = await context.read<SessionController>().repo.addProspectNumber(link: link, preview: true);
+      if (!mounted) return;
+      final n = Map<String, dynamic>.from((r['number'] as Map?) ?? const {});
+      void put(TextEditingController c, Object? v) {
+        final s = v?.toString().trim() ?? '';
+        if (s.isNotEmpty && c.text.trim().isEmpty) c.text = s;
+      }
+
+      put(_name, n['business_name']);
+      put(_phone, n['phone']);
+      put(_address, n['address']);
+      setState(() {
+        _mapsUrl = n['maps_url']?.toString();
+        _duplicate = n['duplicate']?.toString();
+      });
+      if ((n['phone'] ?? '').toString().isEmpty) showSnack('Google has no phone number for this business. Type it in.', error: true);
+    } on ApiException catch (e) {
+      showSnack(e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _fetching = false);
+    }
+  }
+
+  Future<void> _save() async {
+    final phone = _phone.text.trim(), name = _name.text.trim();
+    if (phone.isEmpty) return showMissing(context, 'Phone number', 'Paste a Google link and tap Get details, or type the number.');
+    if (name.isEmpty) return showMissing(context, 'Business name', 'Type the business name.');
+    setState(() => _saving = true);
+    try {
+      await context.read<SessionController>().repo.addProspectNumber(
+            link: _link.text.trim(),
+            phone: phone,
+            name: name,
+            address: _address.text.trim(),
+            assignTo: widget.manager ? _assignTo : null,
+          );
+      if (!mounted) return;
+      final to = widget.manager ? _assignTo : null;
+      final toName = to == null ? null : (_people ?? const <MeetingPerson>[]).where((p) => p.id == to).map((p) => p.name).firstOrNull ?? to;
+      showSnack(toName == null ? 'Added to your list.' : "Added to $toName's list.");
+      Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      showSnack(e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.read<SessionController>().profile;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add a number')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        TextField(
+          controller: _link,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: 'Google Business / Maps link',
+            hintText: 'Paste the link shared from Google',
+            prefixIcon: const Icon(Icons.storefront_outlined),
+            suffixIcon: IconButton(tooltip: 'Paste', icon: const Icon(Icons.content_paste), onPressed: _fetching ? null : _paste),
+          ),
+          onSubmitted: (_) => _fetch(),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _fetching ? null : _fetch,
+            icon: _fetching
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_fix_high, size: 18),
+            label: const Text('Get details'),
+          ),
+        ),
+        if (_duplicate != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: HsColors.danger.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(10)),
+            child: Text(_duplicate!, style: const TextStyle(color: HsColors.danger, fontWeight: FontWeight.w600)),
+          ),
+        TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Business name *')),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Phone number *'),
+          onChanged: (_) => setState(() => _duplicate = null),
+        ),
+        const SizedBox(height: 12),
+        TextField(controller: _address, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Address')),
+        if (_mapsUrl != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => launchUrl(Uri.parse(_mapsUrl!), mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.map_outlined, size: 18),
+              label: const Text('Open on Google Maps'),
+            ),
+          ),
+        const SizedBox(height: 16),
+        if (widget.manager) ...[
+          const Text('Give to', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<String?>(
+            initialValue: _assignTo,
+            isExpanded: true,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.person_outline)),
+            items: [
+              DropdownMenuItem<String?>(value: null, child: Text('Me${me != null ? ' (${me.fullName})' : ''}')),
+              for (final p in _people ?? const <MeetingPerson>[])
+                if (p.id != me?.user) DropdownMenuItem<String?>(value: p.id, child: Text(p.name)),
+            ],
+            onChanged: (v) => setState(() => _assignTo = v),
+          ),
+        ] else
+          const Text('The number goes on your own list.', style: TextStyle(fontSize: 13, color: HsColors.textSecondary)),
+        const SizedBox(height: 8),
+        const Text('Numbers already in ERP or on someone\'s list are not added twice.',
+            style: TextStyle(fontSize: 12.5, color: HsColors.textSecondary)),
+      ]),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            onPressed: _saving || _fetching ? null : _save,
+            icon: _saving
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.add_call),
+            label: Text(_saving ? 'Adding…' : 'Add number'),
           ),
         ),
       ),
