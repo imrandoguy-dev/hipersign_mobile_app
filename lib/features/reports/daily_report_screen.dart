@@ -12,6 +12,7 @@ import '../calls/calls_screen.dart';
 import '../customers/customer_detail_screen.dart';
 import '../development/development_screen.dart';
 import 'day_timeline.dart';
+import 'work_report_screen.dart';
 
 /// "new connected calls" -> "New connected"
 String _unitLabel(String unit) {
@@ -92,6 +93,15 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
     }
   }
 
+  Future<void> _write() async {
+    final r = _r;
+    final saved = await Navigator.push<WorkReport>(
+      context,
+      MaterialPageRoute(builder: (_) => WorkReportEditor(day: _day, existing: r?.written)),
+    );
+    if (saved != null) _load();
+  }
+
   void _open(ReportItem i) {
     if (i.refName == null) return;
     final Widget? screen = switch (i.refDoctype) {
@@ -120,6 +130,8 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) SyncBanner(error: _error),
           if (r != null) ...[
+            WorkReportCard(report: r.written, own: widget.user == null, onEdit: widget.user == null ? _write : null),
+            const SizedBox(height: 8),
             Row(children: [
               _Stat(label: 'Done', value: '${r.done}', color: HsColors.completed),
               const SizedBox(width: 8),
@@ -343,6 +355,7 @@ class _TeamReportScreenState extends State<TeamReportScreen> {
                       ].join(' · '),
                       style: const TextStyle(fontWeight: FontWeight.w700, color: HsColors.accent),
                     ),
+                  _WrittenLine(w: r.written),
                   if (r.timeline != null) ...[
                     const SizedBox(height: 6),
                     DayTimelineBar(t: r.timeline!, height: 16, showHours: false),
@@ -364,6 +377,36 @@ class _TeamReportScreenState extends State<TeamReportScreen> {
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// Team list: did the person write / submit their report, and which sites.
+class _WrittenLine extends StatelessWidget {
+  const _WrittenLine({required this.w});
+  final WorkReport? w;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = this.w;
+    final (IconData icon, Color color, String text) = w == null
+        ? (Icons.edit_off_outlined, HsColors.textSecondary, 'No report written')
+        : w.submitted
+            ? (Icons.check_circle, const Color(0xFF2E7D32), 'Report submitted')
+            : (Icons.edit_note, const Color(0xFFB26A00), 'Report in draft');
+    final sites = w?.sites.map((s) => s.site).where((s) => s.isNotEmpty).toList() ?? const <String>[];
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            [text, if (sites.isNotEmpty) 'Sites: ${sites.join(', ')}'].join(' · '),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color),
+          ),
+        ),
+      ]),
     );
   }
 }

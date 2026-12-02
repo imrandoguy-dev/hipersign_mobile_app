@@ -841,6 +841,21 @@ class Repository {
   Future<DailyReport> dailyReport(DateTime day, {String? user}) async => DailyReport.fromJson(
       Map<String, dynamic>.from(await api.get('reports.get_report', {'date': ymd(day), 'user': user}) as Map));
 
+  /// Save (or submit) my written report for the day.
+  Future<WorkReport> saveWorkReport(DateTime day, {required String workDone, required List<WorkSite> sites, bool submit = false}) async =>
+      WorkReport.fromJson(Map<String, dynamic>.from(await api.post('reports.save_work_report', {
+        'date': ymd(day),
+        'work_done': workDone,
+        'sites': jsonEncode(sites.map((s) => s.toJson()).toList()),
+        'submit': submit ? 1 : 0,
+      }) as Map));
+
+  /// Site names used before, for suggestions.
+  Future<List<String>> reportSiteNames() async {
+    final d = await api.get('reports.site_names');
+    return (((d as Map)['items'] as List?) ?? const []).map((e) => e.toString()).toList();
+  }
+
   Future<List<DailyReport>> teamReport(DateTime day) async {
     final data = Map<String, dynamic>.from(await api.get('reports.team_report', {'date': ymd(day)}) as Map);
     return ((data['items'] as List?) ?? const []).map((e) => DailyReport.fromJson(Map<String, dynamic>.from(e as Map))).toList();

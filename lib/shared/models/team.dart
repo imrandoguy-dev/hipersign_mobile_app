@@ -306,7 +306,11 @@ class DailyReport {
     this.callUnit = 'calls',
     this.deals = const [],
     this.followupMeetings = const [],
+    this.written,
   });
+
+  /// What the person wrote for the day (work done + sites), if anything.
+  final WorkReport? written;
 
   /// Deals this person made that day.
   final List<ReportDeal> deals;
@@ -355,6 +359,44 @@ class DailyReport {
         followupMeetings: ((j['followup_meetings'] as List?) ?? const [])
             .map((e) => FollowupMeeting(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        written: j['written'] is Map ? WorkReport.fromJson(Map<String, dynamic>.from(j['written'] as Map)) : null,
+      );
+}
+
+/// One site in a written report: where, when (optional) and the work done there.
+class WorkSite {
+  WorkSite({this.site = '', this.from, this.to, this.workDone = ''});
+  String site;
+  String? from; // "HH:MM"
+  String? to;
+  String workDone;
+
+  factory WorkSite.fromJson(Map<String, dynamic> j) => WorkSite(
+        site: j['site']?.toString() ?? '',
+        from: j['from']?.toString(),
+        to: j['to']?.toString(),
+        workDone: j['work_done']?.toString() ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {'site': site, 'from': from, 'to': to, 'work_done': workDone};
+}
+
+/// The daily report the employee writes (in the app or in ERP): same record as "Hipersign Daily Report".
+class WorkReport {
+  WorkReport({required this.id, required this.status, this.submittedOn, this.workDone = '', this.sites = const []});
+  final String id;
+  final String status; // Draft / Submitted
+  final DateTime? submittedOn;
+  final String workDone;
+  final List<WorkSite> sites;
+  bool get submitted => status == 'Submitted';
+
+  factory WorkReport.fromJson(Map<String, dynamic> j) => WorkReport(
+        id: j['id']?.toString() ?? '',
+        status: j['status']?.toString() ?? 'Draft',
+        submittedOn: DateTime.tryParse(j['submitted_on']?.toString() ?? '')?.toLocal(),
+        workDone: j['work_done']?.toString() ?? '',
+        sites: ((j['sites'] as List?) ?? const []).map((e) => WorkSite.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
       );
 }
 
