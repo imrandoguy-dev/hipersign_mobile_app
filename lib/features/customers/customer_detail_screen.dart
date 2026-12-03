@@ -372,7 +372,7 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                           _load();
                         },
                       ),
-                    if (profile.can('trial_booking') && p.doctype != 'CRM Deal')
+                    if (profile.can('trial_booking'))
                       ActionChip(
                         avatar: const Icon(Icons.school_outlined, size: 18),
                         label: const Text('Book trial'),

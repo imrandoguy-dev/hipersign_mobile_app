@@ -44,18 +44,12 @@ class _BookTrialScreenState extends State<BookTrialScreen> {
 
   Future<void> _pickParty() async {
     final p = await pickParty(context);
-    if (p != null) {
-      if (p.doctype == 'CRM Deal') {
-        showSnack('Pick the customer or lead for a trial.', error: true);
-        return;
-      }
-      setState(() => _party = p);
-    }
+    if (p != null) setState(() => _party = p);
   }
 
   Future<void> _book() async {
     if (_party == null) {
-      return showMissing(context, 'Customer not selected', 'Choose the customer or lead for this trial before booking.',
+      return showMissing(context, 'Customer not selected', 'Choose the customer, lead or deal for this trial before booking.',
           fixLabel: 'Choose customer', onFix: _pickParty);
     }
     if (_slot == null) {
@@ -69,6 +63,7 @@ class _BookTrialScreenState extends State<BookTrialScreen> {
             slotId: _slot!.id,
             customer: _party!.doctype == 'Customer' ? _party!.id : null,
             lead: _party!.doctype == 'CRM Lead' ? _party!.id : null,
+            deal: _party!.doctype == 'CRM Deal' ? _party!.id : null,
             bookingType: _type,
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
             idempotencyKey: _key,
@@ -125,7 +120,7 @@ class _BookTrialScreenState extends State<BookTrialScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           tileColor: HsColors.card,
           leading: const Icon(Icons.person_search_outlined),
-          title: Text(_party?.name ?? 'Choose customer or lead'),
+          title: Text(_party?.name ?? 'Choose customer, lead or deal'),
           subtitle: _party == null ? null : Text(_party!.kind),
           trailing: const Icon(Icons.chevron_right),
           onTap: _pickParty,
