@@ -7,11 +7,6 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/session.dart';
 import '../../shared/models/team.dart';
 
-String _siteTime(WorkSite s) {
-  if (s.from == null && s.to == null) return '';
-  return [s.from ?? '', s.to ?? ''].join(' - ');
-}
-
 /// The written daily report on the report screen: status, work done, and each site's work.
 class WorkReportCard extends StatelessWidget {
   const WorkReportCard({super.key, required this.report, this.onEdit, this.own = true});
@@ -63,7 +58,6 @@ class WorkReportCard extends StatelessWidget {
                   const Icon(Icons.location_on_outlined, size: 18, color: HsColors.accent),
                   const SizedBox(width: 4),
                   Expanded(child: Text(s.site, style: const TextStyle(fontWeight: FontWeight.w700))),
-                  if (_siteTime(s).isNotEmpty) Text(_siteTime(s), style: const TextStyle(fontSize: 12, color: HsColors.textSecondary)),
                 ]),
                 const SizedBox(height: 4),
                 Text(s.workDone),
@@ -187,49 +181,7 @@ class _WorkReportEditorState extends State<WorkReportEditor> {
     }
   }
 
-  Future<void> _pickTime(_SiteForm f, bool from) async {
-    final cur = from ? f.from : f.to;
-    final parts = (cur ?? (from ? '09:00' : '17:00')).split(':');
-    final t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: int.tryParse(parts[0]) ?? 9, minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0),
-    );
-    if (t == null) return;
-    final v = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-    setState(() => from ? f.from = v : f.to = v);
-  }
-
-  String _show(String? hhmm) {
-    if (hhmm == null) return '';
-    final p = hhmm.split(':');
-    return DateFormat('h:mm a').format(DateTime(2000, 1, 1, int.tryParse(p[0]) ?? 0, int.tryParse(p.length > 1 ? p[1] : '0') ?? 0));
-  }
-
   Widget _siteCard(int i, _SiteForm f) {
-    Widget timeBox(String label, bool from) {
-      final v = from ? f.from : f.to;
-      return Expanded(
-        child: InkWell(
-          onTap: () => _pickTime(f, from),
-          borderRadius: BorderRadius.circular(10),
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: label,
-              isDense: true,
-              suffixIcon: v == null
-                  ? const Icon(Icons.schedule, size: 18)
-                  : IconButton(
-                      tooltip: 'Clear',
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () => setState(() => from ? f.from = null : f.to = null),
-                    ),
-            ),
-            child: Text(v == null ? 'Optional' : _show(v), style: TextStyle(color: v == null ? HsColors.textSecondary : null)),
-          ),
-        ),
-      );
-    }
-
     return Card(
       key: f.key,
       elevation: 0,
@@ -281,12 +233,10 @@ class _WorkReportEditorState extends State<WorkReportEditor> {
                 ),
               ),
               const SizedBox(height: 10),
-              Row(children: [timeBox('From', true), const SizedBox(width: 10), timeBox('To', false)]),
-              const SizedBox(height: 10),
               TextField(
                 controller: f.work,
-                minLines: 3,
-                maxLines: 8,
+                minLines: 4,
+                maxLines: 14,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(labelText: 'Work done at this site', alignLabelWithHint: true),
               ),
